@@ -34,4 +34,6 @@ The Store keeps the cursor, the last 30 runs, per-day counts for 400 days, the q
 
 ## Not verified on hardware
 
-Replies of more than 2 runs, connections through an ESPHome proxy, the brush's run capacity, and the meaning of advert flag `0x01` (docs/02). A connection during pairing mode may make the brush buzz.
+Replies of more than 2 runs, the brush's run capacity, and the meaning of advert flag `0x01` (docs/02). A connection during pairing mode may make the brush buzz.
+
+Auto-sync through an ESPHome Bluetooth proxy was verified on 2026-12-10 (Home Assistant 2026.11.3, local adapter turned off): the proxy heard the new activation count, the integration connected through it, read one new run and disconnected 7 seconds later.
