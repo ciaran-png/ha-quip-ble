@@ -62,6 +62,7 @@ class QuipAdvertisement:
     lifetime_motor_activations: int
     battery_percent: int
     flags: int
+    is_charging: bool = False
 
 
 @dataclass(frozen=True)
@@ -89,18 +90,23 @@ class QuipBrushRun:
     intensity: int
     battery_percent: int
     is_qualifying: bool
+    extra_roll_seconds: int = 0
+    orientation_buckets: tuple[int, int, int, int, int, int] = (0, 0, 0, 0, 0, 0)
+    stop_reason: int = 0
 
 
 def decode_advertisement(company_id: int, payload: bytes) -> QuipAdvertisement | None:
     """Decode an 18-byte quip NYC Inc. (`0x07F8`) manufacturer payload."""
     if company_id != QUIP_COMPANY_ID or len(payload) < 18:
         return None
-    # Verified layout: 00 | <6B mac> | <3B hw> | <3B fw> | <3B u24_be activations> | <1B batt%> | <1B flags>
+    # Verified layout: 00 | <6B mac> | <3B hw> | <3B fw> | <3B u24_be activations> | <1B charge|batt%> | <1B flags>
     mac_hex = payload[1:7].hex().upper()
     brush_uuid = payload[2:10].hex().upper()
     fw = f"{payload[10]}.{payload[11]}.{payload[12]}"
     activations = int.from_bytes(payload[13:16], "big")
-    battery = payload[16]
+    raw_batt = payload[16]
+    is_charging = bool(raw_batt & 0x80)
+    battery = raw_batt & 0x7F
     flags = payload[17]
     return QuipAdvertisement(
         brush_uuid=brush_uuid,
@@ -109,6 +115,7 @@ def decode_advertisement(company_id: int, payload: bytes) -> QuipAdvertisement |
         lifetime_motor_activations=activations,
         battery_percent=battery,
         flags=flags,
+        is_charging=is_charging,
     )
 
 
@@ -143,14 +150,16 @@ def parse_brush_runs_payload(data: bytes) -> list[QuipBrushRun]:
         fw = f"{rec[2]}.{rec[3]}.{rec[4]}.{rec[5]}"
         start_ts = struct.unpack(">I", rec[6:10])[0]
         duration_s = struct.unpack("<H", rec[10:12])[0]
-        # Offsets 12..27 carry IMU section / motion & over-pressure bucket seconds
+        # 6 accelerometer orientation buckets (offsets 13, 14, 18, 20, 24, 26) sum to ~100% of duration_s.
         z1 = struct.unpack(">H", rec[12:14])[0]
         z2 = rec[14]
         z3 = struct.unpack(">H", rec[17:19])[0]
         z4 = struct.unpack(">H", rec[19:21])[0]
+        z5_roll = struct.unpack("<H", rec[24:26])[0] if rec[25] == 0 else rec[24]
         extra_s = struct.unpack(">H", rec[25:27])[0]
         intensity = rec[45]
         battery = rec[47]
+        stop_reason = rec[48]
         runs.append(
             QuipBrushRun(
                 run_index=run_idx,
@@ -162,6 +171,9 @@ def parse_brush_runs_payload(data: bytes) -> list[QuipBrushRun]:
                 intensity=intensity,
                 battery_percent=battery,
                 is_qualifying=duration_s >= 115,
+                extra_roll_seconds=z5_roll,
+                orientation_buckets=(z1, z2, z3, z4, z5_roll, extra_s),
+                stop_reason=stop_reason,
             )
         )
     return runs

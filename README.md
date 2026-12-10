@@ -10,15 +10,14 @@ The protocol in `docs/02-PROTOCOL-SPEC.md` was captured from one quip Rev Smart 
 
 Verified on that brush (docs/02):
 
-- The passive advert under company ID 0x07F8: firmware, lifetime motor activation counter and battery percent.
-- The GATT commands get time (0x05), set time (0x04), get status (0x29), get battery (0x07) and fetch stored runs (0x2B), with CRC-16/CCITT-FALSE framing.
-- The 49-byte stored run record: start time, duration, four zone times, a pressure or idle time, intensity and battery.
+- The passive advert under company ID 0x07F8: firmware, lifetime motor activation counter, charging flag (`0x80`) and battery percent (`& 0x7F`).
+- The GATT commands get time (0x05), set time (0x04), get status (0x29), get battery (0x07) and fetch stored runs (0x2B), with CRC-16/CCITT-FALSE framing, both over direct BLE and through an ESPHome Bluetooth proxy.
+- The 49-byte stored run record: start time, duration, accelerometer orientation bucket times (bristle roll/pitch angles relative to gravity), intensity, battery and stop reason.
 - No password and no bonding.
 
 Not verified:
 
 - Other quip models (quip Ultra, Smart Sonic, the older Smart Motor). They may not advertise this payload.
-- Connections through an ESPHome Bluetooth proxy. Only a direct connection was captured. A proxy may negotiate a smaller MTU than the brush's reply needs.
 - Fetching more than 2 runs in one request. The integration asks for 2 runs at a time, the only size captured.
 - How many runs the brush keeps in memory, and what it does when that fills. If the status reply shows a newer run but no new index, the newest 4 runs are read again.
 - What advert flag `0x01` means. It was seen near probe connections and may mark pairing mode. A connection then may make the brush buzz once, for example the first sync after setup.
@@ -51,6 +50,8 @@ Why not `ActiveBluetoothProcessorCoordinator`: Home Assistant's processor entiti
 ## Install
 
 Needs Home Assistant 2026.11.3 or later with the Bluetooth integration and at least one adapter or ESPHome Bluetooth proxy in range. Syncing needs an adapter or proxy that can make connections. Passive values work with any scanner.
+
+> **ESPHome Bluetooth Proxy tip:** Because the brush advertises only once every ~3 s for ~30 s after turning off, ESPHome nodes sharing Wi-Fi and BLE with the older `window: 30ms` default (`<10%` duty cycle) can miss the wake window. Set `interval: 320ms` and `window: 160ms` (or higher) under `esp32_ble_tracker.scan_parameters` on proxies near where you brush.
 
 ### HACS (custom repository)
 

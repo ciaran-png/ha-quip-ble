@@ -159,6 +159,12 @@ class QuipCoordinator:
                 BluetoothCallbackMatcher(manufacturer_id=QUIP_COMPANY_ID, connectable=False),
                 BluetoothScanningMode.PASSIVE,
             ),
+            bluetooth.async_register_callback(
+                self.hass,
+                self._async_handle_advert,
+                BluetoothCallbackMatcher(manufacturer_id=QUIP_COMPANY_ID, connectable=True),
+                BluetoothScanningMode.ACTIVE,
+            ),
             async_track_time_change(
                 self.hass, self._async_handle_midnight, hour=0, minute=0, second=1
             ),
@@ -193,13 +199,26 @@ class QuipCoordinator:
 
     @callback
     def _async_check_cache(self, _now: datetime | None = None) -> None:
-        """Feed a newer cached advert through the advert handler.
+        """Feed a newer (or still-fresh unsynced) cached advert through the handler.
 
         Reads Home Assistant's memory only. It never scans or connects by
         itself; the handler applies the same freshness and spacing rules.
         """
-        info = bluetooth.async_last_service_info(self.hass, self.address, connectable=False)
-        if info is None or (self.last_seen is not None and info.time <= self.last_seen):
+        info = bluetooth.async_last_service_info(
+            self.hass, self.address, connectable=True
+        ) or bluetooth.async_last_service_info(self.hass, self.address, connectable=False)
+        if info is None:
+            return
+        is_newer = self.last_seen is None or info.time > self.last_seen
+        needs_retry = (
+            (
+                self.state.sync_pending
+                or not self.state.has_synced
+                or self.state.activations != self.state.synced_activations
+            )
+            and (bluetooth.MONOTONIC_TIME() - info.time) <= AWAKE_MAX_AGE_SECONDS
+        )
+        if not is_newer and not needs_retry:
             return
         self._async_handle_advert(info, BluetoothChange.ADVERTISEMENT)
 
@@ -279,7 +298,32 @@ class QuipCoordinator:
             busy=self.sync_running or self.hass.is_stopping,
             backoff=backoff_seconds(self.failures, FAILURE_BACKOFF_SECONDS),
         ):
+            if (
+                bluetooth.async_ble_device_from_address(
+                    self.hass, self.address, connectable=True
+                )
+                is None
+            ):
+                # Passive-only scanner heard the wake before any connectable
+                # proxy. Arm sync_pending WITHOUT stamping _last_attempt so the
+                # connectable proxy's advert 1 s later is not throttled.
+                self.last_sync_error = "no_connectable_scanner"
+                self.state.sync_pending = True
+                self.async_update_listeners()
+                _LOGGER.debug(
+                    "Auto-sync armed for %s (act=%s): waiting for connectable scanner",
+                    self.entry.title,
+                    adv.lifetime_motor_activations,
+                )
+                return
             self._last_attempt = now
+            _LOGGER.debug(
+                "Starting auto-sync for %s (act=%s, synced=%s, rssi=%s)",
+                self.entry.title,
+                adv.lifetime_motor_activations,
+                self.state.synced_activations,
+                service_info.rssi,
+            )
             self._sync_task = self.entry.async_create_background_task(
                 self.hass, self.async_sync(), f"{DOMAIN} sync {self.entry.title}"
             )

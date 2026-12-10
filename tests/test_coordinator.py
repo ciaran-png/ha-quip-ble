@@ -383,6 +383,55 @@ class TestConnectionHygiene(CoordinatorTestCase):
         self.assertTrue(coordinator.state.sync_pending)
         self.assertEqual(self.h.clients, [])
 
+    async def test_passive_advert_before_connectable_proxy_does_not_throttle_sync(self) -> None:
+        """Regression for 02:01:14 race: passive hci0 advert 1 s before connectable proxy."""
+        coordinator = await self.setup_entry()
+        self.h.ble_device = None
+        self.advert(coordinator, activations=6, rssi=-54)
+        await self.drain(coordinator)
+        self.assertEqual(self.h.clients, [])
+        self.assertTrue(coordinator.state.sync_pending)
+        self.assertIsNone(coordinator._last_attempt)
+
+        # 1 s later, connectable ESPHome proxy hears the same wake: must sync immediately.
+        ha_stubs.CLOCK.value += 1.0
+        self.h.ble_device = object()
+        self.advert(coordinator, activations=6, rssi=-76)
+        await self.drain(coordinator)
+        self.assertEqual(len(self.h.clients), 1)
+        self.assertFalse(coordinator.state.sync_pending)
+        self.assertEqual(coordinator.state.synced_activations, 6)
+
+    async def test_cache_timer_retries_pending_sync_after_min_interval_clears(self) -> None:
+        coordinator = await self.setup_entry()
+        self.advert(coordinator, activations=2)
+        await self.drain(coordinator)
+        self.assertEqual(len(self.h.clients), 1)
+
+        # New run advert arrives 57 s later (< 60 s min_interval), then no new packet arrives.
+        ha_stubs.CLOCK.value += 57.0
+        self.h.brush.runs.append(run_record(3, TS_RUN2 + 600, 121))
+        self.h.last_info_age = 4.0
+        self.advert(coordinator, activations=3)
+        await self.drain(coordinator)
+        self.assertEqual(len(self.h.clients), 1)
+
+        # 5 s later (62 s >= 60 s min_interval, advert still < 12 s fresh), cache check fires sync!
+        ha_stubs.CLOCK.value += 5.0
+        with mock.patch.object(
+            bt,
+            "async_last_service_info",
+            lambda *a, **k: ha_stubs.BluetoothServiceInfoBleak(
+                address=BRUSH_ADDRESS,
+                manufacturer_data=mfg(3, 46),
+                time=ha_stubs.monotonic() - 5.0,
+            ),
+        ):
+            coordinator._async_check_cache()
+        await self.drain(coordinator)
+        self.assertEqual(len(self.h.clients), 2)
+        self.assertEqual(coordinator.state.synced_activations, 3)
+
     async def test_logs_carry_no_identifiers(self) -> None:
         # Real bleak errors often carry the address, so the test errors do too.
         coordinator = await self.setup_entry()

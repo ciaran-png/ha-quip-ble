@@ -25,7 +25,7 @@ Example frame with a placeholder MAC: `00 | aa bb cc dd ee ff | 06 01 02 | 02 06
 | `7..9` | `hw_model` | `06 01 02` (`Rev Smart` / `Carousel` hardware tuple) |
 | `10..12` | `firmware` | Firmware major.minor.patch (`02 06 04` = `2.6.4`) |
 | `13..15` | `activations` | `uint24_be` lifetime motor activation counter. It rose after each captured run, and once without a stored run |
-| `16` | `battery_pct` | Battery percent (`0..100`). It moved by up to 3 points within one wake in the capture |
+| `16` | `charge_and_battery` | Bit 7 (`0x80`) = `is_charging` on the magnetic USB charger (e.g. `0xA9 = 0x80 \| 41%`); bits `0..6` (`& 0x7F`) = integer battery percent (`0..100`) |
 | `17` | `flags` | Status byte. Observed `0x00`, and `0x01` in two windows of about a minute each that were near probe connections, not near runs. Meaning not verified; it may mark pairing mode |
 
 ---
@@ -55,19 +55,21 @@ Example frame with a placeholder MAC: `00 | aa bb cc dd ee ff | 06 01 02 | 02 06
 
 ## 4. `49`-Byte `BrushRun` Record Layout (`CMD_FETCH_RUNS` `0x2B`)
 
-Each stored run holds per-zone seconds and an over-pressure or idle time, as well as the total duration:
+Across 6 captured hardware runs (`30 s` to `121 s`), offsets `13, 14, 18, 20, 24, 26` hold **6 3-axis accelerometer orientation buckets** (bristle roll around the horizontal handle plus handle pitch/vertical orientation) whose sum matches `duration_seconds` within `0..3 s` on every run. Because the brush uses a 3-axis accelerometer (`±X, ±Y, ±Z`) with no magnetometer, these buckets reflect **bristle roll/pitch angles relative to gravity** rather than left-vs-right jaw position:
 
-| Offset | Type | Field | Verified Values (Run #1 `0:59` vs Run #2 `2:00`) |
+| Offset | Type | Field | Verified Values Across 6 Hardware Runs |
 |---|---|---|---|
-| `0..1` | `uint16_be` | `run_index` | `1`, `2` |
+| `0..1` | `uint16_be` | `run_index` | `1..6` |
 | `2..5` | `4 × uint8` | `firmware` | `2.6.4.0` |
-| `6..9` | `uint32_be` | `start_timestamp` | Unix epoch (two evening runs) |
-| `10..11` | `uint16_le` | `duration_seconds` | `59` (`0:59`), `121` (`2:00` qualifying) |
-| `12..13` | `uint16_be` | `zone_bucket_1_s` | `28` s (Run #1), `16` s (Run #2) |
-| `14` | `uint8` | `zone_bucket_2_s` | `14` s (Run #1), `29` s (Run #2) |
-| `17..18` | `uint16_be` | `zone_bucket_3_s` | `5` s (Run #1), `35` s (Run #2) |
-| `19..20` | `uint16_be` | `zone_bucket_4_s` | `5` s (Run #1), `20` s (Run #2) |
-| `25..26` | `uint16_be` | `overpressure_or_idle_s` | `3` s (Run #1), `19` s (Run #2, hard bristle press / idle) |
+| `6..9` | `uint32_be` | `start_timestamp` | Unix epoch |
+| `10..11` | `uint16_le` | `duration_seconds` | `30`..`121` (`>= 115 s` qualifying) |
+| `12..13` | `uint16_be` | `zone_bucket_1_s` | Horizontal roll sector A (`11..32 s`) |
+| `14` | `uint8` | `zone_bucket_2_s` | Horizontal roll sector B (`0..29 s`) |
+| `17..18` | `uint16_be` | `zone_bucket_3_s` | Pitch / front-incisor orientation A (`0..41 s`) |
+| `19..20` | `uint16_be` | `zone_bucket_4_s` | Horizontal roll sector C (`0..55 s`) |
+| `24..25` | `uint16_le` | `extra_roll_s` | Horizontal roll sector D (`34 s` on Run #3; `2 s` on Run #1) |
+| `25..26` | `uint16_be` | `overpressure_or_idle_s` | Vertical / off-axis / over-pressure seconds (`0..52 s`) |
 | `45` | `uint8` | `intensity` | `3` |
 | `46` | `uint8` | `quadrant_pulses` | `1` (enabled) |
-| `47` | `uint8` | `battery_percent` | `48`% |
+| `47` | `uint8` | `battery_percent` | `40`..`48`% |
+| `48` | `uint8` | `stop_reason` | `0` = 2:00 auto-shutoff; `1`/`2` = manual button stop |

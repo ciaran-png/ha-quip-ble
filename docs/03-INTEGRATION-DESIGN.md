@@ -14,7 +14,7 @@ A sync needs a fresh advert (at most 12 seconds old) from hardware tuple `06 01 
 - the motor counter differs from the value at the last complete sync, or
 - a sync is armed: the Sync now button was pressed while the brush slept, or the last sync left runs on the brush.
 
-Attempts are at least the minimum interval apart (60 seconds by default, 15 seconds for an armed sync). After failed attempts in a row the wait grows to 1 minute, 5 minutes, 30 minutes, then 6 hours. A success or a button press resets it. The Last sync sensor shows the failure count and the next allowed attempt.
+Attempts are at least the minimum interval apart (60 seconds by default, 15 seconds for an armed sync). If a passive-only adapter hears a wake before any connectable ESPHome proxy does, `sync_pending` is armed without stamping the attempt timer so the proxy's connectable advert 1 second later starts the sync immediately. Both a passive (`connectable=False`) and an active (`connectable=True`) callback are registered so Home Assistant does not deduplicate away the first connectable proxy sight. After failed attempts in a row the wait grows to 1 minute, 5 minutes, 30 minutes, then 6 hours. A success or a button press resets it. The Last sync sensor shows the failure count and the next allowed attempt.
 
 ## One sync
 

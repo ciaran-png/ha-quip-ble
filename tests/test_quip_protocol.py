@@ -45,6 +45,14 @@ class TestQuipProtocol(unittest.TestCase):
         self.assertEqual(adv.firmware_version, "2.6.4")
         self.assertEqual(adv.lifetime_motor_activations, 3)
         self.assertEqual(adv.battery_percent, 47)
+        self.assertFalse(adv.is_charging)
+
+        # Charging flag bit 7 (0xA9 = 0x80 | 41%)
+        raw_chg = bytes.fromhex("00aabbccddeeff060102020604000007a900")
+        adv_chg = decode_advertisement(QUIP_COMPANY_ID, raw_chg)
+        assert adv_chg is not None
+        self.assertEqual(adv_chg.battery_percent, 41)
+        self.assertTrue(adv_chg.is_charging)
 
     def test_unwrap_and_status_decoder(self) -> None:
         # Verified 39-byte response frame for CMD_GET_STATUS (0x29) with 2 stored runs
