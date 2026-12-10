@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.local-*
+.local-brush.json
+*.jsonl
+*.log
+*.pklg
+*.btsnoop
+.DS_Store

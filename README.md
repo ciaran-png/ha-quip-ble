@@ -1,0 +1,159 @@
+# ha-quip-ble
+
+A Home Assistant custom integration for the quip Rev Smart toothbrush over local Bluetooth. It needs no quip account and no cloud. It works with Home Assistant's own Bluetooth adapters and with ESPHome Bluetooth proxies.
+
+## What is verified
+
+The protocol in `docs/02-PROTOCOL-SPEC.md` was captured from one quip Rev Smart (Model D, FCC ID 2AT6D-D) on firmware 2.6.4.0. That is the only brush and firmware this integration has been checked against.
+
+Verified on that brush (docs/02):
+
+- The passive advert under company ID 0x07F8: firmware, lifetime motor activation counter and battery percent.
+- The GATT commands get time (0x05), set time (0x04), get status (0x29), get battery (0x07) and fetch stored runs (0x2B), with CRC-16/CCITT-FALSE framing.
+- The 49-byte stored run record: start time, duration, four zone times, a pressure or idle time, intensity and battery.
+- No password and no bonding.
+
+Not verified:
+
+- Other quip models (quip Ultra, Smart Sonic, the older Smart Motor). They may not advertise this payload.
+- Connections through an ESPHome Bluetooth proxy. Only a direct connection was captured. A proxy may negotiate a smaller MTU than the brush's reply needs.
+- Fetching more than 2 runs in one request. The integration asks for 2 runs at a time, the only size captured.
+- How many runs the brush keeps in memory, and what it does when that fills. If the status reply shows a newer run but no new index, the newest 4 runs are read again.
+- What advert flag `0x01` means. It was seen near probe connections and may mark pairing mode. A connection then may make the brush buzz once, for example the first sync after setup.
+- Whether the advertising address on Linux equals the MAC in the advert. Entries are keyed by the brush ID from the advert, and the stored address follows the latest advert, so a change should be harmless.
+- Whether turning the brush on and off without brushing raises the motor counter.
+- Run times recorded before the brush clock was ever set. Runs with a time before 2020 are kept but left out of the daily counts and the streak.
+
+## How it works
+
+The brush sleeps most of the time and does not advertise. After you turn it on and off, or after a brushing session, it advertises about every 3 seconds for about 30 seconds (docs/02).
+
+1. Passive: every advert from any adapter or proxy updates Battery and Lifetime motor activations. This costs the brush nothing extra.
+2. Event-driven sync: when an advert arrives while the brush is awake and its motor counter differs from the value at the last successful sync, the integration connects once, reads the new stored runs, sets the brush clock if it is more than 30 seconds off, and disconnects. If more than 30 runs are waiting, it reads the oldest 30 and continues on the next wake. It also syncs on the first wake after setup.
+3. Everything it learns is saved with Home Assistant's Store helper. After a restart the entities come back from the Store without connecting.
+
+Limits that protect the battery:
+
+- One connection at a time per brush (a lock).
+- bleak-retry-connector bounds the connect (2 attempts). After that the session is capped at 30 seconds, and the disconnect always runs in a `finally` block with its own 5 second cap.
+- No polling connections. A connection starts only from a fresh advert (at most 12 seconds old) or the Sync now button.
+- Home Assistant calls back only when an advert's payload changes. Every 5 seconds the integration re-reads Home Assistant's advert cache, which is memory only, so a repeated payload still refreshes RSSI and can start an armed sync.
+- Only hardware tuple `06 01 02` (Rev Smart, docs/02) is ever connected to. Other quip hardware that sends the same advert gets the passive values only.
+- Attempts are at least the minimum interval apart (60 seconds by default). A failed attempt counts.
+- After failed attempts in a row the wait grows to 1 minute, 5 minutes, 30 minutes, then 6 hours. A success or the Sync now button resets it.
+- Every fetch reply must hold exactly the runs asked for, or the sync fails and the cursor stays.
+- The counter is stored only after a sync succeeds, so a failed sync is tried again on a later wake, once the back-off allows it.
+
+Why not `ActiveBluetoothProcessorCoordinator`: Home Assistant's processor entities report unavailable when the device stops advertising, and this brush stops after about 30 seconds. They also appear only after an advert, while these entities restore from the Store at startup, and the daily counts must change at local midnight with no advert. The coordinator here registers its own passive callback and borrows the "decide on each advert whether to connect" idea from that class.
+
+## Install
+
+Needs Home Assistant 2026.11.3 or later with the Bluetooth integration and at least one adapter or ESPHome Bluetooth proxy in range. Syncing needs an adapter or proxy that can make connections. Passive values work with any scanner.
+
+HACS: add this repository as a custom repository of type Integration, install "quip Smart Toothbrush", then restart Home Assistant.
+
+Manual: copy `custom_components/quip_ble/` to `/config/custom_components/quip_ble/` and restart Home Assistant.
+
+## Setup
+
+1. Turn the brush on, then off. It advertises for about 30 seconds.
+2. Home Assistant shows a discovered "quip Rev Smart" device. Confirm it. Or go to Settings, Devices and services, Add integration, "quip Smart Toothbrush", and pick the brush.
+3. If you confirm while the brush is still awake (its last advert is under 12 seconds old), the first sync runs right away, even before you open the device page. Otherwise it runs on the next wake.
+
+Options (Configure on the integration):
+
+- Sync automatically after brushing (default on).
+- Minimum interval between sync attempts, 30 to 86400 seconds (default 60).
+
+## Entities
+
+| Entity | Source | Notes |
+|---|---|---|
+| Battery | advert, and each sync | Percent. A 1 point change from an advert is ignored |
+| Lifetime motor activations | advert | Total increasing |
+| Last session | sync | Timestamp of the start of the newest run. Attributes listed below |
+| Last session duration | sync | Seconds |
+| Zone 1 to 4 duration | sync | Seconds per zone from the run record |
+| Zone 1 to 4 coverage | sync | Zone seconds against 30 seconds (a quarter of 2 minutes), capped at 100 percent |
+| Pressure or idle duration | sync | Seconds. docs/02 records this as over-pressure or idle time; the two are not separated |
+| Intensity | sync | 1 to 4, the brush's current setting from the status reply |
+| Sessions today | stored runs | Runs that started today, local time |
+| Qualifying sessions today | stored runs | Runs today of 115 seconds or more |
+| Streak | stored day summaries | Days in a row with at least one qualifying session. Today counts once it has one. Until then the streak through yesterday still shows. A day without one breaks it |
+| Total qualifying sessions | stored runs | Counted by this integration from its first sync, which reads up to 30 runs already on the brush |
+| Sessions stored on brush | sync | The run count from the status reply. On the docs/02 brush it counted every run, not only qualifying ones. It can drop if the brush memory is cleared |
+| Last sync | diagnostic | Attributes: `sync_pending`, `last_error` (the error type name only), `cursor`, `consecutive_failures`, `next_attempt` |
+| Signal strength | diagnostic | RSSI of the newest advert. Disabled by default |
+| Qualifying session (binary sensor) | sync | On when the newest run was 115 seconds or more. The 115 second threshold comes from parser.py |
+| Sync now (button) | | Syncs now if the brush is awake. If it is asleep, the sync is armed for the next wake, even with auto-sync off. Wake the brush by turning it on and off |
+
+There is no buzz or find-my-brush button. docs/02 verifies no command that makes the brush buzz. It notes the battery read is silent and that a buzz happens only when connecting during the 3 second pairing mode, which is a button gesture on the brush.
+
+### Last session attributes
+
+`duration_seconds`, `target_duration_seconds` (120), `session_id` (the run index), `source` (`retained_session`), `qualifying`, `zone_seconds`, `zone_coverage`, `pressure_or_idle_seconds`, `intensity`, and `history`: the last 30 runs, newest first, each with `run_index`, `start`, `duration_seconds`, `zone_seconds`, `zone_coverage`, `pressure_or_idle_seconds`, `intensity` and `qualifying`. `history` is kept out of the recorder so the database does not grow with every sync. Dashboards read it from the live state.
+
+### Event for each new run
+
+Every newly synced run fires `quip_ble_brush_run` with: `entry_id`, `device_id`, `name`, `run_index`, `start` (ISO, UTC), `start_timestamp`, `local_date`, `duration_seconds`, `zone_1_seconds` to `zone_4_seconds`, `zone_1_coverage` to `zone_4_coverage`, `pressure_or_idle_seconds`, `intensity`, `battery_percent`, `qualifying`, `firmware_version` and `initial_sync`. `initial_sync` is true for the runs read on the very first sync, which can be up to 30 older runs.
+
+Example automation trigger:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: quip_ble_brush_run
+    event_data:
+      qualifying: false
+      initial_sync: false
+```
+
+## toothbrush-card
+
+[mtheli/toothbrush-card](https://github.com/mtheli/toothbrush-card) does not list `quip_ble` today. Its editor only offers devices from the integrations in its `SUPPORTED_INTEGRATIONS` table, and it binds to a live brushing-state entity, which this brush does not broadcast. Using the card needs a change in the card.
+
+The entities follow the card's documented contract so that change can be small:
+
+| Card reading | Entity here | How the card finds it |
+|---|---|---|
+| Battery | Battery | device class `battery` |
+| Session recap (Last Session sensor) | Last session | translation key `last_session`; state is the session start, with `duration_seconds`, `target_duration_seconds`, `session_id` and `source` attributes |
+| Last session duration | Last session duration | translation key `last_session_duration` |
+| Intensity | Intensity | translation key `intensity` |
+| Duration (live timer) | none | The card's fallback takes the first entity with device class `duration`. Last session duration is created first so it is the one picked, but it is a finished session, not a live timer |
+
+There is no live timer, live sector or live pressure entity, because the brush reports runs only after they end.
+
+## Privacy
+
+- Nothing leaves your network. There is no cloud call.
+- The Store file (`.storage/quip_ble.<entry_id>`) holds the run history, day counts and sync cursor. It is deleted when you remove the integration.
+- Log lines name the brush by its title and report error types only. They do not include the Bluetooth address.
+- The brush ID used as the unique ID is derived from the hardware address in the advert. It stays in your Home Assistant registry.
+
+## Development
+
+Tests run without Home Assistant. Home Assistant modules are replaced by small stand-ins in `tests/ha_stubs.py`.
+
+```
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+`tests/test_real_ha.py` also imports everything against a real core when `QUIP_HA_PYTHON` points at a Python with Home Assistant installed. `tests/real_ha/` holds a pytest test that runs discovery, setup, a sync against a fake brush, the button, the options flow and a restart inside a real Home Assistant; see its `conftest.py`.
+
+`tools/quip_ble_probe.py` is a command line scanner and sync tool built on bleak. Its `gatt` command reads every readable characteristic and prints what it finds, including addresses. Do not paste its output into public issues.
+
+## Repository layout
+
+- `custom_components/quip_ble/`: the integration. `parser.py` and `gatt.py` hold the protocol; `models.py` holds the history, coverage and streak logic; `coordinator.py` holds the advert listener and sync.
+- `docs/01-PRE-ARRIVAL-RECON.md`: FCC filings and the capture plan used before the brush arrived.
+- `docs/02-PROTOCOL-SPEC.md`: the verified protocol.
+- `docs/03-INTEGRATION-DESIGN.md`: how the integration decides when and what to sync.
+- `tests/`: unit tests.
+- `tools/quip_ble_probe.py`: scanner and sync tool.
+
+## License
+
+MIT. See `LICENSE`.
+
+quip is a trademark of its owner. This project is not affiliated with or endorsed by quip.

@@ -1,0 +1,113 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Choose a quip brush that Home Assistant can hear. Wake it first: turn it on, then off.",
+        "data": {
+          "address": "Brush"
+        }
+      },
+      "bluetooth_confirm": {
+        "description": "Set up {name}? No account or password is needed."
+      }
+    },
+    "abort": {
+      "already_configured": "This brush is already configured.",
+      "already_in_progress": "Setup for this brush is already in progress.",
+      "no_devices_found": "No quip brushes were found. Turn the brush on and off to wake it, then try again.",
+      "not_supported": "This device is not a supported quip brush."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sync",
+        "description": "Auto-sync connects briefly after the brush wakes with a higher motor counter, which means it was used. The minimum interval is the shortest gap between connection attempts.",
+        "data": {
+          "auto_sync": "Sync automatically after brushing",
+          "min_sync_interval": "Minimum interval between sync attempts"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_session_duration": {
+        "name": "Last session duration"
+      },
+      "last_session": {
+        "name": "Last session"
+      },
+      "zone_1_duration": {
+        "name": "Zone 1 duration"
+      },
+      "zone_2_duration": {
+        "name": "Zone 2 duration"
+      },
+      "zone_3_duration": {
+        "name": "Zone 3 duration"
+      },
+      "zone_4_duration": {
+        "name": "Zone 4 duration"
+      },
+      "zone_1_coverage": {
+        "name": "Zone 1 coverage"
+      },
+      "zone_2_coverage": {
+        "name": "Zone 2 coverage"
+      },
+      "zone_3_coverage": {
+        "name": "Zone 3 coverage"
+      },
+      "zone_4_coverage": {
+        "name": "Zone 4 coverage"
+      },
+      "pressure_or_idle_duration": {
+        "name": "Pressure or idle duration"
+      },
+      "intensity": {
+        "name": "Intensity"
+      },
+      "sessions_today": {
+        "name": "Sessions today"
+      },
+      "qualifying_sessions_today": {
+        "name": "Qualifying sessions today"
+      },
+      "streak": {
+        "name": "Streak"
+      },
+      "qualifying_sessions_total": {
+        "name": "Total qualifying sessions"
+      },
+      "stored_sessions": {
+        "name": "Sessions stored on brush"
+      },
+      "motor_activations": {
+        "name": "Lifetime motor activations"
+      },
+      "last_sync": {
+        "name": "Last sync"
+      }
+    },
+    "binary_sensor": {
+      "last_session_qualifying": {
+        "name": "Qualifying session"
+      }
+    },
+    "button": {
+      "sync": {
+        "name": "Sync now"
+      }
+    }
+  },
+  "exceptions": {
+    "sync_failed": {
+      "message": "Could not sync with the brush. It will sync the next time it wakes."
+    },
+    "sync_not_verified": {
+      "message": "Syncing is only verified on the quip Rev Smart. This brush shows passive values only."
+    }
+  }
+}

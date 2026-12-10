@@ -1,0 +1,150 @@
+"""Real HA 2026.11.3 checks for quip_ble. Synthetic bytes only."""
+import asyncio
+from datetime import timedelta
+from unittest.mock import patch
+
+import pytest
+from bleak.backends.device import BLEDevice
+from bleak.backends.scanner import AdvertisementData
+from homeassistant import config_entries
+from homeassistant.components.bluetooth import (
+    MONOTONIC_TIME, BluetoothServiceInfoBleak, async_get_advertisement_callback,
+)
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
+from tests.common import BRUSH_ADDRESS, BRUSH_UUID, TS_RUN1, TS_RUN2, FakeBrush, FakeClient, mfg, run_record
+
+DOMAIN = "quip_ble"
+
+
+def info(activations=3, battery=47, connectable=True):
+    md = mfg(activations, battery)
+    uuids = ["0000fd8d-0000-1000-8000-00805f9b34fb"]
+    return BluetoothServiceInfoBleak(
+        name="nimble", address=BRUSH_ADDRESS, rssi=-62, manufacturer_data=md, service_data={},
+        service_uuids=uuids, source="00:00:00:00:00:01", device=BLEDevice(BRUSH_ADDRESS, None, None),
+        advertisement=AdvertisementData(None, md, {}, uuids, None, -62, ()),
+        connectable=connectable, time=MONOTONIC_TIME(), tx_power=None,
+    )
+
+
+@pytest.fixture
+async def bt(hass, mock_bluetooth_adapters, mock_bleak_scanner_start):
+    MockConfigEntry(domain="bluetooth", unique_id="00:00:00:00:00:01").add_to_hass(hass)
+    assert await async_setup_component(hass, "bluetooth", {})
+    await hass.async_block_till_done()
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+
+async def settle(hass):
+    for _ in range(3):
+        await hass.async_block_till_done()
+        await asyncio.sleep(0.05)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+
+
+def fake_connect(brush, clients):
+    async def connect(client_cls, device, name, **kwargs):
+        client = FakeClient(brush)
+        clients.append(client)
+        return client
+    return connect
+
+
+async def test_discovery_setup_sync_events_options_unload(hass, bt):
+    brush = FakeBrush([run_record(1, TS_RUN1, 59, (28, 14, 5, 5), 3), run_record(2, TS_RUN2, 121, (16, 29, 35, 20), 19)])
+    clients = []
+    events = []
+    hass.bus.async_listen("quip_ble_brush_run", lambda e: events.append(e.data))
+    with patch("custom_components.quip_ble.coordinator.establish_connection", fake_connect(brush, clients)):
+        async_get_advertisement_callback(hass)(info())
+        await settle(hass)
+        flows = [f for f in hass.config_entries.flow.async_progress(include_uninitialized=True) if f["handler"] == DOMAIN]
+        assert len(flows) == 1, flows
+        flow = flows[0]
+        assert flow["context"]["source"] == config_entries.SOURCE_BLUETOOTH
+        assert flow["context"]["unique_id"] == BRUSH_UUID
+        res = await hass.config_entries.flow.async_configure(flow["flow_id"])
+        assert res["type"] is FlowResultType.FORM and res["step_id"] == "bluetooth_confirm", res
+        res = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+        assert res["type"] is FlowResultType.CREATE_ENTRY
+        assert res["title"] == "quip Rev Smart EE01"
+        await hass.async_block_till_done()
+        entry = hass.config_entries.async_entries(DOMAIN)[0]
+        assert entry.state is ConfigEntryState.LOADED
+        # The brush advertised seconds ago and has never synced: first-setup sync, once.
+        await settle(hass)
+        assert len(clients) == 1 and clients[0].disconnects == 1
+        reg = er.async_get(hass)
+        ents = {e.translation_key or e.original_device_class: e.entity_id for e in er.async_entries_for_config_entry(reg, entry.entry_id)}
+        print("ENTITIES", sorted(ents))
+        assert "last_session" in ents and "last_session_duration" in ents and "intensity" in ents
+        # A new counter inside the minimum interval: no second connection.
+        async_get_advertisement_callback(hass)(info(activations=4, battery=46))
+        await settle(hass)
+        assert len(clients) == 1, [c.disconnects for c in clients]
+        assert [e["run_index"] for e in events] == [1, 2]
+        assert events[1]["zone_3_coverage"] == 100 and events[1]["device_id"]
+        st = hass.states.get(ents["last_session_duration"])
+        assert st.state == "121", st
+        assert st.attributes["unit_of_measurement"] == "s"
+        ls = hass.states.get(ents["last_session"])
+        assert ls.attributes["duration_seconds"] == 121 and len(ls.attributes["history"]) == 2
+        assert hass.states.get(ents["qualifying_sessions_total"]).state == "1"
+        assert hass.states.get(ents["battery"]).state == "46"
+        assert hass.states.get(ents["last_session_qualifying"]).state == "on"
+        # Same counter again: no new connection.
+        async_get_advertisement_callback(hass)(info(activations=4, battery=45))
+        await settle(hass)
+        assert len(clients) == 1
+        # Sync button while awake.
+        btn = ents["sync"]
+        await hass.services.async_call("button", "press", {"entity_id": btn}, blocking=True)
+        assert len(clients) == 2 and clients[1].disconnects == 1
+        # Options flow.
+        res = await hass.config_entries.options.async_init(entry.entry_id)
+        assert res["type"] is FlowResultType.FORM
+        res = await hass.config_entries.options.async_configure(res["flow_id"], {"auto_sync": False, "min_sync_interval": 120})
+        assert res["type"] is FlowResultType.CREATE_ENTRY
+        assert entry.options == {"auto_sync": False, "min_sync_interval": 120}
+        # Restart: unload, set up again, values come from the Store with no connection.
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert entry.state is ConfigEntryState.NOT_LOADED
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert hass.states.get(ents["last_session_duration"]).state == "121"
+        assert hass.states.get(ents["sessions_today"]).state not in ("unknown", "unavailable")
+        assert len(clients) == 2
+
+
+async def test_identical_payload_still_starts_armed_sync(hass, bt):
+    """Home Assistant skips callbacks for a repeated payload; the cache check covers it."""
+    brush = FakeBrush([run_record(1, TS_RUN1, 121)])
+    clients = []
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=BRUSH_UUID, data={"address": BRUSH_ADDRESS},
+                            options={"auto_sync": False}, title="quip Rev Smart EE01")
+    entry.add_to_hass(hass)
+    with patch("custom_components.quip_ble.coordinator.establish_connection", fake_connect(brush, clients)):
+        async_get_advertisement_callback(hass)(info(activations=3))
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await settle(hass)
+        assert clients == []  # auto-sync off
+        coordinator = entry.runtime_data
+        coordinator.state.sync_pending = True
+        # Same payload again: no callback from Home Assistant.
+        async_get_advertisement_callback(hass)(info(activations=3))
+        await hass.async_block_till_done()
+        assert clients == []
+        await settle(hass)  # fires the 5 s cache check
+        await settle(hass)
+        assert len(clients) == 1 and clients[0].disconnects == 1
+        assert coordinator.state.sync_pending is False
+        await hass.config_entries.async_unload(entry.entry_id)
