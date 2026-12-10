@@ -4,8 +4,10 @@ A Home Assistant custom integration for the quip Rev Smart toothbrush over local
 
 Built by Ciarán Trevino ([@ciaran-png](https://github.com/ciaran-png)).
 
-[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-quip-ble&category=integration)
+<!-- ha-marketplace:exclude-start -->
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ciaran-png&repository=ha-quip-ble&category=integration)
 [![Open your Home Assistant instance and start setting up quip.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=quip_ble)
+<!-- ha-marketplace:exclude-end -->
 
 ## What is verified
 
@@ -58,25 +60,30 @@ Needs Home Assistant 2026.11.3 or later with the Bluetooth integration and at le
 
 > **ESPHome Bluetooth Proxy tip:** Because the brush advertises only once every ~3 s for ~30 s after turning off, ESPHome nodes sharing Wi-Fi and BLE with the older `window: 30ms` default (`<10%` duty cycle) can miss the wake window. Set `interval: 320ms` and `window: 160ms` (or higher) under `esp32_ble_tracker.scan_parameters` on proxies near where you brush.
 
-### HACS, one click
+<!-- ha-marketplace:exclude-start -->
+### Marketplace, one click
 
-1. Click this button. Home Assistant opens the repository in HACS (say yes if HACS asks to add it), choose **Download**, then restart Home Assistant.
+1. Click this button. Home Assistant opens the repository in the Marketplace. Until the catalog lists it, the Marketplace first offers to add it, and the first time it asks you to connect GitHub. Say yes. Choose **Install**, check the version, and choose **Install** again. A first install needs no restart.
 
-   [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-quip-ble&category=integration)
+   [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ciaran-png&repository=ha-quip-ble&category=integration)
 
-2. After the restart, turn the brush on and off. Home Assistant finds it by itself and shows it under **Settings > Devices & services > Discovered**; click **Add**. You can also start it yourself:
+2. When the install finishes, Home Assistant opens the setup page. If you close it, turn the brush on and off. Home Assistant finds it by itself and shows it under **Settings > Devices & services > Discovered**; click **Add**. You can also start it yourself:
 
    [![Open your Home Assistant instance and start setting up quip.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=quip_ble)
 
-### HACS, by hand
+### Marketplace, by hand
 
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/ciaran-png/ha-quip-ble` with the type **Integration**.
-3. Install **quip Smart Toothbrush**, then restart Home Assistant.
+1. Go to **Settings > Marketplace**.
+2. In the upper-right corner, choose **Add from link**.
+3. Enter `ciaran-png/ha-quip-ble` and choose **Add**. The first time, the Marketplace asks you to connect GitHub.
+4. Open **quip Smart Toothbrush**, choose **Install**, then **Install** again.
+
+Home Assistant before 2026.11, with HACS, can't install this release. It needs 2026.11.3 or later, and from 2026.11 the Marketplace replaces HACS.
 
 ### Manual
 
 Copy `custom_components/quip_ble/` to `/config/custom_components/quip_ble/` and restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 ## Setup
 
