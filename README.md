@@ -4,6 +4,9 @@ A Home Assistant custom integration for the quip Rev Smart toothbrush over local
 
 Built by Ciarán Trevino ([@ciaran-png](https://github.com/ciaran-png)).
 
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-quip-ble&category=integration)
+[![Open your Home Assistant instance and start setting up quip.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=quip_ble)
+
 ## What is verified
 
 The protocol in `docs/02-PROTOCOL-SPEC.md` was captured from one quip Rev Smart (Model D, FCC ID 2AT6D-D) on firmware 2.6.4.0. That is the only brush and firmware this integration has been checked against.
@@ -55,7 +58,17 @@ Needs Home Assistant 2026.11.3 or later with the Bluetooth integration and at le
 
 > **ESPHome Bluetooth Proxy tip:** Because the brush advertises only once every ~3 s for ~30 s after turning off, ESPHome nodes sharing Wi-Fi and BLE with the older `window: 30ms` default (`<10%` duty cycle) can miss the wake window. Set `interval: 320ms` and `window: 160ms` (or higher) under `esp32_ble_tracker.scan_parameters` on proxies near where you brush.
 
-### HACS (custom repository)
+### HACS, one click
+
+1. Click this button. Home Assistant opens the repository in HACS (say yes if HACS asks to add it), choose **Download**, then restart Home Assistant.
+
+   [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciaran-png&repository=ha-quip-ble&category=integration)
+
+2. After the restart, turn the brush on and off. Home Assistant finds it by itself and shows it under **Settings > Devices & services > Discovered**; click **Add**. You can also start it yourself:
+
+   [![Open your Home Assistant instance and start setting up quip.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=quip_ble)
+
+### HACS, by hand
 
 1. In HACS, open the menu and choose **Custom repositories**.
 2. Add `https://github.com/ciaran-png/ha-quip-ble` with the type **Integration**.
