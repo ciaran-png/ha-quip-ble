@@ -38,7 +38,7 @@ The brush sleeps most of the time and does not advertise. After you turn it on a
 
 1. Passive: every advert from any adapter or proxy updates Battery and Lifetime motor activations. This costs the brush nothing extra.
 2. Event-driven sync: when an advert arrives while the brush is awake and its motor counter differs from the value at the last successful sync, the integration connects once, reads the new stored runs, sets the brush clock if it is more than 30 seconds off, and disconnects. If more than 30 runs are waiting, it reads the oldest 30 and continues on the next wake. It also syncs on the first wake after setup.
-3. Everything it learns is saved with Home Assistant's Store helper. After a restart the entities come back from the Store without connecting.
+3. Everything it learns is saved with Home Assistant's Store helper, including up to 240 runs. After a restart the entities come back from the Store without connecting.
 
 Limits that protect the battery:
 
@@ -102,6 +102,7 @@ Options (Configure on the integration):
 |---|---|---|
 | Battery | advert, and each sync | Percent. A 1 point change from an advert is ignored |
 | Lifetime motor activations | advert | Total increasing |
+| Session history | stored runs | How many stored runs have a start on a set brush clock. Attributes: `sessions`, the newest 30 of them, newest first, in the `get_sessions` shape below; `undated`, the runs held without a start. `sessions` is kept out of the recorder |
 | Last session | sync | Timestamp of the start of the newest run. Attributes listed below |
 | Last session duration | sync | Seconds |
 | Zone 1 to 4 duration | sync | Seconds per zone from the run record |
@@ -139,6 +140,50 @@ triggers:
       initial_sync: false
 ```
 
+### Action: get_sessions
+
+`quip_ble.get_sessions` returns the stored runs that have a start, oldest first. It reads the Store only: it never connects to the brush or wakes it. The Store keeps up to 240 runs; past that the oldest are dropped in a batch, down to 200.
+
+| Field | Notes |
+|---|---|
+| `entity_id`, `device_id` or `entry_id` | Optional. Names the brush: any of its entities (such as Session history), its device, or its config entry. Use one of them. Needed only when more than one brush is set up |
+| `start` | Optional. Only runs that started at or after this time |
+| `end` | Optional. Only runs that started before this time |
+| `limit` | Optional. Only the newest this many of the runs in the range |
+
+A time without a zone is read in Home Assistant's time zone. For example:
+
+```yaml
+action: quip_ble.get_sessions
+data:
+  entity_id: sensor.quip_rev_smart_ee01_session_history
+  start: "2026-12-09T00:00:00-05:00"
+response_variable: brushing
+```
+
+```json
+{
+  "status": "ok",
+  "entry_id": "<config entry id>",
+  "sessions": [
+    {
+      "session_id": 2,
+      "started_at": "2026-12-10T02:15:01+00:00",
+      "duration": 121,
+      "routine_length": 120,
+      "intensity": 3,
+      "qualifying": true,
+      "pressure_or_idle_seconds": 19,
+      "zone_seconds": [16, 29, 35, 20]
+    }
+  ]
+}
+```
+
+`session_id` is the run index, `started_at` the start in UTC, `duration` seconds, and `routine_length` the 120 second target. These four and `intensity` are the names the Philips Sonicare BLE integration's `get_sessions` uses, so a card that reads one reads the other. `qualifying`, `pressure_or_idle_seconds` and `zone_seconds` keep this integration's names. There is no `pressure_seconds`: the brush records over-pressure and idle time as one figure, and under that name it would read as time brushed too hard. The zones are accelerometer orientation buckets, not places in the mouth.
+
+`status` is `ok`, `no_device` when the entity, device or entry is not a loaded quip brush (another brush's runs are never returned in its place), or `ambiguous` when nothing names the brush and more than one is set up. The last two come with an empty list.
+
 ## toothbrush-card
 
 [mtheli/toothbrush-card](https://github.com/mtheli/toothbrush-card) does not list `quip_ble` today. Its editor only offers devices from the integrations in its `SUPPORTED_INTEGRATIONS` table, and it binds to a live brushing-state entity, which this brush does not broadcast. Using the card needs a change in the card.
@@ -151,6 +196,8 @@ The entities follow the card's documented contract so that change can be small:
 | Session recap (Last Session sensor) | Last session | translation key `last_session`; state is the session start, with `duration_seconds`, `target_duration_seconds`, `session_id` and `source` attributes |
 | Last session duration | Last session duration | translation key `last_session_duration` |
 | Intensity | Intensity | translation key `intensity` |
+| Session history | Session history | translation key `session_history`; the card reloads its week when the count changes |
+| Sessions for the week view | `quip_ble.get_sessions` | The card's week view asks an integration that keeps its sessions (today Philips Sonicare BLE) through `get_sessions` with `entity_id`, `start` and `end`. This one answers the same request in the same shape |
 | Duration (live timer) | none | The card's fallback takes the first entity with device class `duration`. Last session duration is created first so it is the one picked, but it is a finished session, not a live timer |
 
 There is no live timer, live sector or live pressure entity, because the brush reports runs only after they end.
@@ -158,7 +205,7 @@ There is no live timer, live sector or live pressure entity, because the brush r
 ## Privacy
 
 - Nothing leaves your network. There is no cloud call.
-- The Store file (`.storage/quip_ble.<entry_id>`) holds the run history, day counts and sync cursor. It is deleted when you remove the integration.
+- The Store file (`.storage/quip_ble.<entry_id>`) holds the run history (up to 240 runs), day counts and sync cursor. It is deleted when you remove the integration.
 - Log lines name the brush by its title and report error types only. They do not include the Bluetooth address.
 - The brush ID used as the unique ID is derived from the hardware address in the advert. It stays in your Home Assistant registry.
 
@@ -171,13 +218,13 @@ pip install bleak bleak-retry-connector voluptuous
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-`tests/test_real_ha.py` also imports everything against a real core when `QUIP_HA_PYTHON` points at a Python with Home Assistant installed. `tests/real_ha/` holds a pytest test that runs discovery, setup, a sync against a fake brush, the button, the options flow and a restart inside a real Home Assistant; see its `conftest.py`.
+`tests/test_real_ha.py` also imports everything against a real core when `QUIP_HA_PYTHON` points at a Python with Home Assistant installed, plus the requirements of its `bluetooth`, `usb` and `hassio` integrations. `tests/real_ha/` holds a pytest test that runs discovery, setup, a sync against a fake brush, the button, the options flow and a restart inside a real Home Assistant; see its `conftest.py`.
 
 `tools/quip_ble_probe.py` is a command line scanner and sync tool built on bleak. Its `gatt` command reads every readable characteristic and prints what it finds, including addresses. Do not paste its output into public issues.
 
 ## Repository layout
 
-- `custom_components/quip_ble/`: the integration. `parser.py` and `gatt.py` hold the protocol; `models.py` holds the history, coverage and streak logic; `coordinator.py` holds the advert listener and sync.
+- `custom_components/quip_ble/`: the integration. `parser.py` and `gatt.py` hold the protocol; `models.py` holds the history, coverage and streak logic; `coordinator.py` holds the advert listener and sync; `services.py` holds the `get_sessions` action.
 - `docs/01-PRE-ARRIVAL-RECON.md`: FCC filings and the capture plan used before the brush arrived.
 - `docs/02-PROTOCOL-SPEC.md`: the verified protocol.
 - `docs/03-INTEGRATION-DESIGN.md`: how the integration decides when and what to sync.

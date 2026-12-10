@@ -30,7 +30,11 @@ One connection at a time, 2 connect attempts, a 30 second cap on the session, an
 
 ## Persistence and events
 
-The Store keeps the cursor, the last 30 runs, per-day counts for 400 days, the qualifying total and the armed flag. Every run that is new to the Store fires `quip_ble_brush_run`. Today counts and the streak are recomputed at local midnight.
+The Store keeps the cursor, up to 240 runs, per-day counts for 400 days, the qualifying total and the armed flag. Past 240 runs the oldest are dropped in a batch, down to 200. Every run that is new to the Store fires `quip_ble_brush_run`. Today counts and the streak are recomputed at local midnight.
+
+## Stored sessions
+
+`quip_ble.get_sessions` and the Session history sensor list the stored runs that have a start on a set brush clock, in the shape the Philips Sonicare BLE integration's `get_sessions` uses (`session_id`, `started_at`, `duration`, `routine_length`, `intensity`), so toothbrush-card's week view can ask either one the same way. Both read the Store only and never connect. The action is registered with the first entry that loads and removed with the last one, because `__init__.py` keeps its Home Assistant imports inside functions and so has no `CONFIG_SCHEMA` for `async_setup`. The sensor's state is how many such runs are held, and the card reloads its week when it changes; the batch drop above keeps it changing on every sync that adds a run, where dropping one run per new run would leave it standing at 240. The over-pressure-or-idle time is never sent as `pressure_seconds`, and the zones keep their own name: they are orientation buckets (docs/02), not places in the mouth.
 
 ## Not verified on hardware
 
