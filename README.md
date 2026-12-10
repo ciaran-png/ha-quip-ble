@@ -1,6 +1,6 @@
 # quip Rev Smart for Home Assistant
 
-A Home Assistant custom integration for the quip Rev Smart toothbrush over local Bluetooth. It needs no quip account and no cloud. It is built for Home Assistant's own Bluetooth adapters and ESPHome Bluetooth proxies. Syncing is verified both over a direct connection and through an ESPHome Bluetooth proxy (see "What is verified").
+A Home Assistant custom integration for the quip Rev Smart toothbrush over local Bluetooth. It needs no quip account and no cloud. It is built for Home Assistant's own Bluetooth adapters and ESPHome Bluetooth proxies. Syncing has worked on one setup with a local adapter and two ESPHome Bluetooth proxies in range. Which of them carried each connection was not logged (see "Not verified").
 
 Built by Ciarán Trevino ([@ciaran-png](https://github.com/ciaran-png)).
 
@@ -11,13 +11,14 @@ The protocol in `docs/02-PROTOCOL-SPEC.md` was captured from one quip Rev Smart 
 Verified on that brush (docs/02):
 
 - The passive advert under company ID 0x07F8: firmware, lifetime motor activation counter, charging flag (`0x80`) and battery percent (`& 0x7F`).
-- The GATT commands get time (0x05), set time (0x04), get status (0x29), get battery (0x07) and fetch stored runs (0x2B), with CRC-16/CCITT-FALSE framing, both over direct BLE and through an ESPHome Bluetooth proxy.
+- The GATT commands get time (0x05), set time (0x04), get status (0x29), get battery (0x07) and fetch stored runs (0x2B), with CRC-16/CCITT-FALSE framing.
 - The 49-byte stored run record: start time, duration, accelerometer orientation bucket times (bristle roll/pitch angles relative to gravity), intensity, battery and stop reason.
 - No password and no bonding.
 
 Not verified:
 
 - Other quip models (quip Ultra, Smart Sonic, the older Smart Motor). They may not advertise this payload.
+- Which scanner carries a sync. Syncs have succeeded with a local adapter and ESPHome proxies in range, but the connection path was not logged. A proxy may negotiate a smaller MTU than the brush's reply needs.
 - Fetching more than 2 runs in one request. The integration asks for 2 runs at a time, the only size captured.
 - How many runs the brush keeps in memory, and what it does when that fills. If the status reply shows a newer run but no new index, the newest 4 runs are read again.
 - What advert flag `0x01` means. It was seen near probe connections and may mark pairing mode. A connection then may make the brush buzz once, for example the first sync after setup.
