@@ -39,8 +39,15 @@ SYNC_SESSION_TIMEOUT_SECONDS = 30
 # Cap on the disconnect call in the finally block.
 DISCONNECT_TIMEOUT_SECONDS = 5
 
-# History kept in the Store and shown as an attribute.
+# Runs shown in the history attributes, and the most runs one connection reads.
 HISTORY_SIZE = 30
+# Runs kept in the Store for get_sessions. 240 is eight weeks at four a day,
+# as far back as toothbrush-card's week view pages. Past the cap the oldest
+# are dropped in a batch, down to SESSION_PRUNE_TO, so the held count (the
+# Session history state) changes on every sync that adds a run. A drop of
+# one per new run would leave it standing at the cap.
+SESSION_RETENTION = 240
+SESSION_PRUNE_TO = 200
 # Per-day summaries kept for the streak.
 DAY_SUMMARY_RETENTION_DAYS = 400
 # quip's timer is 2 minutes in four 30 s quadrants (product spec, docs/01).
@@ -54,6 +61,9 @@ MIN_VALID_TIMESTAMP = 1_577_836_800
 STORAGE_VERSION = 1
 
 EVENT_BRUSH_RUN = "quip_ble_brush_run"
+
+# Action (service) that returns the stored runs.
+SERVICE_GET_SESSIONS = "get_sessions"
 
 # Sensor keys. They double as translation keys where one is needed.
 KEY_BATTERY = "battery"
@@ -71,6 +81,7 @@ KEY_QUALIFYING_TODAY = "qualifying_sessions_today"
 KEY_STREAK = "streak"
 KEY_LAST_SYNC = "last_sync"
 KEY_RSSI = "signal_strength"
+KEY_SESSION_HISTORY = "session_history"
 
 # Binary sensor keys.
 KEY_LAST_SESSION_QUALIFYING = "last_session_qualifying"

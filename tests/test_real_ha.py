@@ -21,7 +21,7 @@ import importlib, inspect, sys
 sys.path.insert(0, sys.argv[1])
 pkg = "custom_components.quip_ble"
 for name in ("", ".const", ".parser", ".gatt", ".models", ".config_flow", ".coordinator",
-             ".entity", ".sensor", ".binary_sensor", ".button"):
+             ".entity", ".sensor", ".binary_sensor", ".button", ".services"):
     importlib.import_module(pkg + name)
 from custom_components.quip_ble import config_flow, sensor
 from homeassistant.components import bluetooth
@@ -56,10 +56,36 @@ with mock.patch.object(type(flow), "config_entry", _Entry(), create=True):
 fields = probatio.to_field_list(result["data_schema"], custom_serializer=cv.custom_serializer)
 assert [f["name"] for f in fields] == ["auto_sync", "min_sync_interval"], fields
 assert result["data_schema"]({}) == {"auto_sync": True, "min_sync_interval": 60}
-# Unrecorded attribute reaches Home Assistant's combined set.
+# Unrecorded attributes reach Home Assistant's combined set.
 cls = sensor.QuipSensor
 combined = getattr(cls, "_Entity__combined_unrecorded_attributes", None)
-assert combined is not None and "history" in combined, combined
+assert combined is not None and {"history", "sessions"} <= combined, combined
+# get_sessions: the calls it makes, and toothbrush-card's request through the
+# real validators.
+from custom_components.quip_ble import services
+from homeassistant.config_entries import ConfigEntries
+from homeassistant.core import SupportsResponse
+from homeassistant.helpers import entity_registry as er, selector
+from homeassistant.util.yaml import load_yaml_dict
+assert hasattr(ConfigEntries, "async_loaded_entries")
+assert hasattr(er.EntityRegistry, "async_get") and hasattr(dr.DeviceRegistry, "async_get")
+assert "config_entry_id" in {a.name for a in dr.DeviceEntry.__attrs_attrs__}
+assert SupportsResponse.ONLY
+data = services.GET_SESSIONS_SCHEMA({"entity_id": "sensor.quip_rev_smart_ee01_session_history",
+                                     "start": "2026-12-02T04:00:00.000Z",
+                                     "end": "2026-12-11T05:00:00.000Z", "limit": "5"})
+assert data["start"].utcoffset() is not None and data["end"].hour == 5 and data["limit"] == 5, data
+for bad in ({"entity_id": "sensor.a", "entry_id": "x"}, {"limit": 0}, {"start": "never"}):
+    try:
+        services.GET_SESSIONS_SCHEMA(bad)
+    except vol.Invalid:
+        pass
+    else:
+        raise AssertionError(bad)
+described = load_yaml_dict(sys.argv[1] + "/custom_components/quip_ble/services.yaml")
+assert list(described) == ["get_sessions"], described
+for field in described["get_sessions"]["fields"].values():
+    selector.validate_selector(field["selector"])
 print("real-ha-ok")
 """
 

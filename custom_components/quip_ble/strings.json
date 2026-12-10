@@ -89,6 +89,9 @@
       },
       "last_sync": {
         "name": "Last sync"
+      },
+      "session_history": {
+        "name": "Session history"
       }
     },
     "binary_sensor": {
@@ -108,6 +111,38 @@
     },
     "sync_not_verified": {
       "message": "Syncing is only verified on the quip Rev Smart. This brush shows passive values only."
+    }
+  },
+  "services": {
+    "get_sessions": {
+      "name": "Get sessions",
+      "description": "Returns the brushing sessions stored for a brush, oldest first, from this integration's own store. It never connects to the brush. Runs from before the brush clock was set are left out.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "Any entity of the brush, such as its Session history sensor. Name the brush one way only: an entity, the device or the config entry. Needed only when more than one brush is set up."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "The brush. Name the brush one way only: an entity, the device or the config entry."
+        },
+        "entry_id": {
+          "name": "Config entry",
+          "description": "The brush's config entry. Name the brush one way only: an entity, the device or the config entry."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Only sessions that started at or after this time."
+        },
+        "end": {
+          "name": "End",
+          "description": "Only sessions that started before this time."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Only the newest this many of the sessions in the range."
+        }
+      }
     }
   }
 }

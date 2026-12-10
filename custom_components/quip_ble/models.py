@@ -26,12 +26,15 @@ from .const import (
     KEY_QUALIFYING_TODAY,
     KEY_QUALIFYING_TOTAL,
     KEY_RSSI,
+    KEY_SESSION_HISTORY,
     KEY_SESSIONS_TODAY,
     KEY_STORED_SESSIONS,
     KEY_STREAK,
     KEY_ZONE_COVERAGE,
     KEY_ZONE_DURATION,
     MIN_VALID_TIMESTAMP,
+    SESSION_PRUNE_TO,
+    SESSION_RETENTION,
     TARGET_DURATION_SECONDS,
     ZONE_COUNT,
     ZONE_TARGET_SECONDS,
@@ -238,7 +241,7 @@ class QuipState:
         known = {f.name for f in dataclasses.fields(cls)}
         values = {k: v for k, v in data.items() if k in known}
         state = cls(**values)
-        state.runs = [dict(r) for r in state.runs][-HISTORY_SIZE:]
+        state.runs = [dict(r) for r in state.runs][-SESSION_RETENTION:]
         state.days = {k: [int(v[0]), int(v[1])] for k, v in state.days.items()}
         return state
 
@@ -293,7 +296,11 @@ class QuipState:
                 counts[0] += 1
                 if item["qualifying"]:
                     counts[1] += 1
-        self.runs = (self.runs + new_runs)[-HISTORY_SIZE:]
+        runs = self.runs + new_runs
+        if len(runs) > SESSION_RETENTION:
+            # A batch, not one per new run: see SESSION_RETENTION.
+            runs = runs[-SESSION_PRUNE_TO:]
+        self.runs = runs
         self.cursor = stored_run_count if fetched_through is None else fetched_through
         self.stored_run_count = stored_run_count
         self.battery_percent = battery_percent
@@ -394,6 +401,7 @@ def sensor_values(
         else None,
         KEY_LAST_SYNC: datetime.fromisoformat(state.last_sync) if state.last_sync else None,
         KEY_RSSI: rssi,
+        KEY_SESSION_HISTORY: dated_run_count(state) if state.has_synced else None,
         KEY_LAST_SESSION_QUALIFYING: run["qualifying"] if run else None,
     }
     for i in range(ZONE_COUNT):
@@ -407,7 +415,7 @@ def last_session_attributes(state: QuipState) -> dict[str, Any]:
     run = state.last_run
     attrs: dict[str, Any] = {
         "target_duration_seconds": TARGET_DURATION_SECONDS,
-        "history": [history_item(r) for r in reversed(state.runs)],
+        "history": [history_item(r) for r in reversed(state.runs[-HISTORY_SIZE:])],
     }
     if run is None:
         return attrs
@@ -424,3 +432,74 @@ def last_session_attributes(state: QuipState) -> dict[str, Any]:
         }
     )
     return attrs
+
+
+def session_record(run: Mapping[str, Any]) -> dict[str, Any]:
+    """One stored run, as get_sessions and the Session history sensor list it.
+
+    session_id, started_at, duration, routine_length and intensity are the
+    names philips_sonicare_ble's get_sessions answers with, so a card that
+    reads that brush's sessions reads these too. The rest keep this
+    integration's own names. There is no pressure_seconds: the brush files
+    over-pressure and idle time as one figure, and under that name it would
+    be read as time brushed too hard.
+    """
+    return {
+        "session_id": run["run_index"],
+        "started_at": run["start"],
+        "duration": run["duration_seconds"],
+        "routine_length": TARGET_DURATION_SECONDS,
+        "intensity": run["intensity"],
+        "qualifying": run["qualifying"],
+        "pressure_or_idle_seconds": run["pressure_or_idle_seconds"],
+        "zone_seconds": list(run["zone_seconds"]),
+    }
+
+
+def dated_runs(state: QuipState) -> list[dict[str, Any]]:
+    """The stored runs whose start is on a set brush clock, oldest first."""
+    runs = [r for r in state.runs if valid_timestamp(r["start_timestamp"])]
+    return sorted(runs, key=lambda r: r["start_timestamp"])
+
+
+def dated_run_count(state: QuipState) -> int:
+    """How many stored runs have a start on a set brush clock."""
+    return sum(1 for r in state.runs if valid_timestamp(r["start_timestamp"]))
+
+
+def sessions_between(
+    state: QuipState,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """The stored sessions that started from start up to end, oldest first.
+
+    start is included and end is not, as in a calendar. Runs from before
+    the brush clock was set have no start and are left out. With a limit,
+    only the newest that many of them.
+    """
+    low = start.timestamp() if start is not None else None
+    high = end.timestamp() if end is not None else None
+    out = [
+        session_record(r)
+        for r in dated_runs(state)
+        if (low is None or r["start_timestamp"] >= low)
+        and (high is None or r["start_timestamp"] < high)
+    ]
+    if limit is not None:
+        out = out[-limit:] if limit > 0 else []
+    return out
+
+
+def session_history_attributes(state: QuipState) -> dict[str, Any]:
+    """Attributes for the Session history sensor.
+
+    sessions: the newest 30 with a start, newest first. undated: the runs
+    held without one, which get_sessions leaves out.
+    """
+    dated = dated_runs(state)
+    return {
+        "sessions": [session_record(r) for r in reversed(dated[-HISTORY_SIZE:])],
+        "undated": len(state.runs) - len(dated),
+    }

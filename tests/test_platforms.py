@@ -50,7 +50,7 @@ class TestSensors(unittest.IsolatedAsyncioTestCase):
     async def test_entities_restore_and_update(self) -> None:
         c = make_coordinator()
         entities = {e.entity_description.key: e for e in await setup(sensor, c)}
-        self.assertEqual(len(entities), 21)
+        self.assertEqual(len(entities), 22)
         self.assertEqual(list(entities)[0], "last_session_duration")
         self.assertIsNone(entities["last_session"].native_value)
         sync(c.state, [run(1, TS_RUN1, 59, (28, 14, 5, 5), 3), run(2, TS_RUN2, 121, (16, 29, 35, 20), 19)])

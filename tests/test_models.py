@@ -13,6 +13,7 @@ from custom_components.quip_ble.const import (
     KEY_QUALIFYING_TODAY,
     KEY_SESSIONS_TODAY,
     KEY_STREAK,
+    SESSION_PRUNE_TO,
 )
 from custom_components.quip_ble.models import (
     QuipState,
@@ -120,18 +121,19 @@ class TestStreak(unittest.TestCase):
         self.assertEqual(current_streak(set(), d), 0)
 
     def test_streak_longer_than_history(self) -> None:
-        # 40 days, two qualifying runs a day: more than 30 runs.
+        # 130 days, two qualifying runs a day: more runs than the Store keeps.
         state = QuipState()
         runs = []
         idx = 0
-        for day in range(1, 41):
+        for day in range(1, 131):
             for hour in (8, 21):
                 idx += 1
                 runs.append(run(idx, ts(2026, 10, 1, hour) + (day - 1) * 86400))
         sync(state, runs)
-        self.assertEqual(len(state.runs), HISTORY_SIZE)
+        self.assertEqual(len(state.runs), SESSION_PRUNE_TO)
+        self.assertEqual(len(last_session_attributes(state)["history"]), HISTORY_SIZE)
         today = local_date(runs[-1].start_timestamp, NY)
-        self.assertEqual(current_streak(state.qualifying_days(), today), 40)
+        self.assertEqual(current_streak(state.qualifying_days(), today), 130)
 
     def test_non_qualifying_day_breaks_streak_but_counts_sessions(self) -> None:
         state = QuipState()

@@ -15,6 +15,7 @@ import dataclasses
 from datetime import UTC, datetime, tzinfo
 import enum
 import json
+import re
 import sys
 import time
 import types
@@ -85,6 +86,69 @@ class HomeAssistantError(Exception):
         self.translation_placeholders = translation_placeholders
 
 
+class SupportsResponse(enum.StrEnum):
+    NONE = "none"
+    OPTIONAL = "optional"
+    ONLY = "only"
+
+
+class ServiceCall:
+    def __init__(
+        self,
+        hass: Any,
+        domain: str,
+        service: str,
+        data: dict[str, Any] | None = None,
+        return_response: bool = False,
+    ) -> None:
+        self.hass = hass
+        self.domain = domain
+        self.service = service
+        self.data = dict(data or {})
+        self.return_response = return_response
+
+
+class FakeServices:
+    """hass.services: register, remove, and call through the schema."""
+
+    def __init__(self, hass: Any) -> None:
+        self.hass = hass
+        self.registered: dict[tuple[str, str], tuple[Callable, Any, Any]] = {}
+
+    def has_service(self, domain: str, service: str) -> bool:
+        return (domain, service) in self.registered
+
+    def async_register(
+        self,
+        domain: str,
+        service: str,
+        service_func: Callable,
+        schema: Any = None,
+        supports_response: Any = SupportsResponse.NONE,
+    ) -> None:
+        self.registered[(domain, service)] = (service_func, schema, supports_response)
+
+    def async_remove(self, domain: str, service: str) -> None:
+        self.registered.pop((domain, service), None)
+
+    async def async_call(
+        self,
+        domain: str,
+        service: str,
+        service_data: dict[str, Any] | None = None,
+        blocking: bool = True,
+        return_response: bool = False,
+    ) -> Any:
+        func, schema, _ = self.registered[(domain, service)]
+        data = dict(service_data or {})
+        if schema is not None:
+            data = schema(data)
+        result = func(ServiceCall(self.hass, domain, service, data, return_response))
+        if asyncio.iscoroutine(result):
+            result = await result
+        return result
+
+
 class AbortFlow(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -112,6 +176,8 @@ class ConfigEntry(Generic[_T]):
         self.entry_id = entry_id
         self.domain = domain
         self.runtime_data: Any = None
+        # "loaded" once set up; async_loaded_entries lists those.
+        self.state = "not_loaded"
         self.unload_callbacks: list[Callable] = []
         self.background_tasks: list[asyncio.Task] = []
 
@@ -235,6 +301,9 @@ class FakeDeviceRegistry:
     def __init__(self) -> None:
         self.devices: dict[str, DeviceEntry] = {}
 
+    def async_get(self, device_id: str) -> DeviceEntry | None:
+        return self.devices.get(device_id)
+
     # async_get_device is deprecated in 2026.11.3 (breaks in 2027.8.0), so the
     # stand-in does not offer it: a call to it fails the suite.
     def async_get_device_by_identifier(
@@ -252,6 +321,60 @@ class FakeDeviceRegistry:
 
 def device_registry_async_get(hass: Any) -> FakeDeviceRegistry:
     return hass.device_registry
+
+
+@dataclasses.dataclass
+class RegistryEntry:
+    entity_id: str
+    platform: str
+    config_entry_id: str | None = None
+
+
+class FakeEntityRegistry:
+    def __init__(self) -> None:
+        self.entities: dict[str, RegistryEntry] = {}
+
+    def async_get(self, entity_id: str) -> RegistryEntry | None:
+        return self.entities.get(entity_id)
+
+    def add(self, entity_id: str, platform: str, config_entry_id: str | None) -> None:
+        self.entities[entity_id] = RegistryEntry(entity_id, platform, config_entry_id)
+
+
+def entity_registry_async_get(hass: Any) -> FakeEntityRegistry:
+    return hass.entity_registry
+
+
+# config_validation: the three validators the integration uses.
+_ENTITY_ID = re.compile(r"^(?!_)[a-z0-9_]+\.(?!_)[a-z0-9_]+$")
+
+
+def cv_string(value: Any) -> str:
+    import voluptuous
+
+    if value is None:
+        raise voluptuous.Invalid("string value is None")
+    return str(value)
+
+
+def cv_entity_id(value: Any) -> str:
+    import voluptuous
+
+    value = cv_string(value).lower()
+    if not _ENTITY_ID.match(value):
+        raise voluptuous.Invalid(f"Entity ID {value} is an invalid entity ID")
+    return value
+
+
+def cv_datetime(value: Any) -> datetime:
+    import voluptuous
+
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError as err:
+        raise voluptuous.Invalid("Invalid datetime specified") from err
 
 
 class NumberSelectorMode(enum.StrEnum):
@@ -356,6 +479,12 @@ def dt_get_default_time_zone() -> tzinfo:
     return DT.tz
 
 
+def dt_as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=DT.tz)
+    return value.astimezone(UTC)
+
+
 # --- entity descriptions and entities ----------------------------------------
 
 
@@ -366,6 +495,7 @@ class EntityDescription:
     device_class: Any = None
     entity_category: Any = None
     entity_registry_enabled_default: bool = True
+    icon: str | None = None
     name: Any = None
 
 
@@ -521,6 +651,9 @@ def install() -> None:
         HomeAssistant=HomeAssistant,
         callback=callback,
         CALLBACK_TYPE=Callable[[], None],
+        ServiceCall=ServiceCall,
+        ServiceResponse=dict,
+        SupportsResponse=SupportsResponse,
     )
     _module("homeassistant.exceptions", HomeAssistantError=HomeAssistantError)
     _module("homeassistant.data_entry_flow", AbortFlow=AbortFlow)
@@ -539,6 +672,13 @@ def install() -> None:
         async_get=device_registry_async_get,
     )
     _module("homeassistant.helpers.entity", Entity=Entity, EntityDescription=EntityDescription)
+    _module("homeassistant.helpers.entity_registry", async_get=entity_registry_async_get)
+    _module(
+        "homeassistant.helpers.config_validation",
+        string=cv_string,
+        entity_id=cv_entity_id,
+        datetime=cv_datetime,
+    )
     _module("homeassistant.helpers.entity_platform", AddConfigEntryEntitiesCallback=Callable)
     _module(
         "homeassistant.helpers.event",
@@ -559,6 +699,7 @@ def install() -> None:
         now=dt_now,
         utcnow=dt_utcnow,
         get_default_time_zone=dt_get_default_time_zone,
+        as_utc=dt_as_utc,
     )
     _module("homeassistant.components")
     _module(
@@ -622,6 +763,9 @@ class FakeConfigEntries:
     def async_entries(self, domain: str | None = None) -> list[ConfigEntry]:
         return list(self.entries)
 
+    def async_loaded_entries(self, domain: str) -> list[ConfigEntry]:
+        return [e for e in self.entries if e.domain == domain and e.state == "loaded"]
+
     def async_update_entry(self, entry: ConfigEntry, *, data: dict[str, Any]) -> bool:
         entry.data = dict(data)
         return True
@@ -646,6 +790,8 @@ class FakeHass:
         self.config_entries = FakeConfigEntries(entries)
         self.bus = FakeBus()
         self.device_registry = FakeDeviceRegistry()
+        self.entity_registry = FakeEntityRegistry()
+        self.services = FakeServices(self)
         self.time_trackers: list[tuple[Callable, dict]] = []
         self.interval_trackers: list[tuple[Callable, Any]] = []
         self.bt_callbacks: list[tuple[Callable, Any, Any]] = []

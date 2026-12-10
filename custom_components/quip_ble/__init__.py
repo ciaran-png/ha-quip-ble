@@ -23,11 +23,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: QuipConfigEntry) -> None
 
     from .const import STORAGE_VERSION
     from .coordinator import QuipCoordinator, store_key
+    from .services import async_setup_services
 
     store: Store = Store(hass, STORAGE_VERSION, store_key(entry.entry_id))
     coordinator = QuipCoordinator(hass, entry, store)
     await coordinator.async_load()
     entry.runtime_data = coordinator
+    # get_sessions reads the Store only, never the brush.
+    async_setup_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Start only after every platform has subscribed.
     entry.async_on_unload(coordinator.async_start())
@@ -35,7 +38,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: QuipConfigEntry) -> None
 
 async def async_unload_entry(hass: HomeAssistant, entry: QuipConfigEntry) -> None:
     """Unload a config entry. Home Assistant cancels the entry's background tasks."""
+    from .services import async_remove_services
+
     await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
+    async_remove_services(hass, entry.entry_id)
     coordinator = entry.runtime_data
     # Stop the advert callback and timers first, so no advert can schedule a
     # delayed write during or after the final save. on_unload calls it again,

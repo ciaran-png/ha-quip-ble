@@ -1,0 +1,32 @@
+get_sessions:
+  fields:
+    entity_id:
+      required: false
+      selector:
+        entity:
+          integration: quip_ble
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: quip_ble
+    entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: quip_ble
+    start:
+      required: false
+      selector:
+        datetime:
+    end:
+      required: false
+      selector:
+        datetime:
+    limit:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box

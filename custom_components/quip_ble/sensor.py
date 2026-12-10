@@ -32,6 +32,7 @@ from .const import (
     KEY_QUALIFYING_TODAY,
     KEY_QUALIFYING_TOTAL,
     KEY_RSSI,
+    KEY_SESSION_HISTORY,
     KEY_SESSIONS_TODAY,
     KEY_STORED_SESSIONS,
     KEY_STREAK,
@@ -41,7 +42,7 @@ from .const import (
 )
 from .coordinator import QuipConfigEntry, QuipCoordinator
 from .entity import QuipEntity
-from .models import last_session_attributes
+from .models import last_session_attributes, session_history_attributes
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -118,6 +119,16 @@ SENSOR_DESCRIPTIONS: tuple[QuipSensorEntityDescription, ...] = (
         # A gauge: it drops when the brush memory is cleared.
     _count(KEY_STORED_SESSIONS, SensorStateClass.MEASUREMENT),
     _count(KEY_MOTOR_ACTIVATIONS, SensorStateClass.TOTAL_INCREASING),
+    # How many stored runs have a start, with the newest of them listed, in
+    # the shape philips_sonicare_ble's Session history sensor has.
+    # toothbrush-card finds it by translation key, reloads its week when the
+    # count changes, and cannot see it while disabled, so it stays enabled.
+    QuipSensorEntityDescription(
+        key=KEY_SESSION_HISTORY,
+        translation_key=KEY_SESSION_HISTORY,
+        icon="mdi:history",
+        attrs_fn=lambda c: session_history_attributes(c.state),
+    ),
     QuipSensorEntityDescription(
         key=KEY_LAST_SYNC,
         translation_key=KEY_LAST_SYNC,
@@ -152,8 +163,8 @@ class QuipSensor(QuipEntity, SensorEntity):
     """A quip sensor."""
 
     entity_description: QuipSensorEntityDescription
-    # The 30-run history is for live dashboards. Keep it out of the recorder.
-    _unrecorded_attributes = frozenset({"history"})
+    # The 30-run lists are for live dashboards. Keep them out of the recorder.
+    _unrecorded_attributes = frozenset({"history", "sessions"})
 
     @property
     def native_value(self) -> Any:
