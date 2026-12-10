@@ -1,6 +1,6 @@
 # quip Rev Smart for Home Assistant
 
-A Home Assistant custom integration for the quip Rev Smart toothbrush over local Bluetooth. It needs no quip account and no cloud. It is built for Home Assistant's own Bluetooth adapters and ESPHome Bluetooth proxies. Syncing has only been verified over a direct connection so far (see "Not verified").
+A Home Assistant custom integration for the quip Rev Smart toothbrush over local Bluetooth. It needs no quip account and no cloud. It is built for Home Assistant's own Bluetooth adapters and ESPHome Bluetooth proxies. Syncing is verified both over a direct connection and through an ESPHome Bluetooth proxy (see "What is verified").
 
 Built by Ciarán Trevino ([@ciaran-png](https://github.com/ciaran-png)).
 
