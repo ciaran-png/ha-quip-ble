@@ -22,6 +22,7 @@ from custom_components.quip_ble.const import (  # noqa: E402
     CONF_AUTO_SYNC,
     CONF_MIN_INTERVAL,
     DOMAIN,
+    SERVICE_GET_SESSIONS,
     EVENT_BRUSH_RUN,
 )
 from custom_components.quip_ble.coordinator import QuipCoordinator, store_key  # noqa: E402
@@ -172,8 +173,11 @@ class TestSetupAndRestore(CoordinatorTestCase):
 
     async def test_unload_saves_and_remove_deletes_store(self) -> None:
         coordinator = await self.setup_entry()
+        self.assertTrue(self.h.hass.services.has_service(DOMAIN, SERVICE_GET_SESSIONS))
         self.advert(coordinator, age=600.0)
         await quip_ble.async_unload_entry(self.h.hass, self.h.entry)
+        # The last entry to unload takes get_sessions with it.
+        self.assertFalse(self.h.hass.services.has_service(DOMAIN, SERVICE_GET_SESSIONS))
         # Callbacks and timers stop before the final save, so no advert can
         # schedule a delayed write that outlives the entry.
         self.assertEqual(self.h.hass.bt_callbacks, [])
