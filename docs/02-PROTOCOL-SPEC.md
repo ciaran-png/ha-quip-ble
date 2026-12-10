@@ -61,7 +61,7 @@ Each stored run holds per-zone seconds and an over-pressure or idle time, as wel
 |---|---|---|---|
 | `0..1` | `uint16_be` | `run_index` | `1`, `2` |
 | `2..5` | `4 × uint8` | `firmware` | `2.6.4.0` |
-| `6..9` | `uint32_be` | `start_timestamp` | Unix epoch (`9:09 PM`, `9:15 PM`) |
+| `6..9` | `uint32_be` | `start_timestamp` | Unix epoch (two evening runs) |
 | `10..11` | `uint16_le` | `duration_seconds` | `59` (`0:59`), `121` (`2:00` qualifying) |
 | `12..13` | `uint16_be` | `zone_bucket_1_s` | `28` s (Run #1), `16` s (Run #2) |
 | `14` | `uint8` | `zone_bucket_2_s` | `14` s (Run #1), `29` s (Run #2) |

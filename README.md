@@ -1,6 +1,8 @@
-# ha-quip-ble
+# quip Rev Smart for Home Assistant
 
-A Home Assistant custom integration for the quip Rev Smart toothbrush over local Bluetooth. It needs no quip account and no cloud. It works with Home Assistant's own Bluetooth adapters and with ESPHome Bluetooth proxies.
+A Home Assistant custom integration for the quip Rev Smart toothbrush over local Bluetooth. It needs no quip account and no cloud. It is built for Home Assistant's own Bluetooth adapters and ESPHome Bluetooth proxies. Syncing has only been verified over a direct connection so far (see "Not verified").
+
+Built by Ciarán Trevino ([@ciaran-png](https://github.com/ciaran-png)).
 
 ## What is verified
 
@@ -50,9 +52,15 @@ Why not `ActiveBluetoothProcessorCoordinator`: Home Assistant's processor entiti
 
 Needs Home Assistant 2026.11.3 or later with the Bluetooth integration and at least one adapter or ESPHome Bluetooth proxy in range. Syncing needs an adapter or proxy that can make connections. Passive values work with any scanner.
 
-HACS: add this repository as a custom repository of type Integration, install "quip Smart Toothbrush", then restart Home Assistant.
+### HACS (custom repository)
 
-Manual: copy `custom_components/quip_ble/` to `/config/custom_components/quip_ble/` and restart Home Assistant.
+1. In HACS, open the menu and choose **Custom repositories**.
+2. Add `https://github.com/ciaran-png/ha-quip-ble` with the type **Integration**.
+3. Install **quip Smart Toothbrush**, then restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/quip_ble/` to `/config/custom_components/quip_ble/` and restart Home Assistant.
 
 ## Setup
 
@@ -136,6 +144,7 @@ There is no live timer, live sector or live pressure entity, because the brush r
 Tests run without Home Assistant. Home Assistant modules are replaced by small stand-ins in `tests/ha_stubs.py`.
 
 ```
+pip install bleak bleak-retry-connector voluptuous
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
