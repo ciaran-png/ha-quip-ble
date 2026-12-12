@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import struct
-import time
+from collections.abc import Callable
 import dataclasses
 from dataclasses import dataclass
+import logging
+import struct
+import time
 
 from bleak import BleakClient
+
+_LOGGER = logging.getLogger(__name__)
 
 from .const import MIN_VALID_TIMESTAMP
 from .parser import (
@@ -63,12 +67,20 @@ class QuipSyncSnapshot:
 class QuipCarouselClient:
     """Async framed command/response session over `f4c30001` / `f4c30002`."""
 
-    def __init__(self, client: BleakClient) -> None:
+    def __init__(
+        self,
+        client: BleakClient,
+        trace_cb: Callable[[str, str, bytes], None] | None = None,
+    ) -> None:
         self._client = client
         self._queues: dict[int, asyncio.Queue[bytes]] = {}
+        self._trace_cb = trace_cb
 
     def _on_notify(self, _sender: object, data: bytearray) -> None:
         raw = bytes(data)
+        _LOGGER.debug("GATT notify %s (%dB): %s", QUIP_RX_CHAR_UUID, len(raw), raw.hex())
+        if self._trace_cb is not None:
+            self._trace_cb("notify", QUIP_RX_CHAR_UUID, raw)
         if raw:
             q = self._queues.setdefault(raw[0], asyncio.Queue())
             q.put_nowait(raw)
@@ -77,7 +89,11 @@ class QuipCarouselClient:
         q = self._queues.setdefault(cmd, asyncio.Queue())
         while not q.empty():
             q.get_nowait()
-        await self._client.write_gatt_char(QUIP_TX_CHAR_UUID, build_command(cmd, payload), response=True)
+        frame = build_command(cmd, payload)
+        _LOGGER.debug("GATT write %s (%dB): %s", QUIP_TX_CHAR_UUID, len(frame), frame.hex())
+        if self._trace_cb is not None:
+            self._trace_cb("write", QUIP_TX_CHAR_UUID, frame)
+        await self._client.write_gatt_char(QUIP_TX_CHAR_UUID, frame, response=True)
         raw = await asyncio.wait_for(q.get(), timeout=timeout)
         resp_cmd, status, body = unwrap_response(raw)
         if resp_cmd != cmd or status != 0:
