@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Changing an entity's ID no longer removes the entity and adds it again. Home Assistant asks integrations to support this before 2027.11.
+
 ## 0.4.0, 2026-12-25
 
 - The older quip Smart brush (Nordic nRF52, firmware 1.x) is recognized. It gets two entities, Sessions stored on brush and Signal strength, and is never connected to. Earlier releases read its adverts as Rev Smart ones and showed a made-up battery level, activation count and firmware. Those values are cleared when it is next heard after the update, and the entities this brush can't fill are removed once its session count has been heard to go up by one. A count whose last byte is 0 or 1 (256 or 257, for example) is the exception: it never removes the entities, and if it is the first one heard after the update, the made-up values stay until the entities are removed (docs/02 section 5).

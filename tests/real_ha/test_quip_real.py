@@ -234,3 +234,27 @@ async def test_unlisted_hardware_keeps_its_entities(hass, bt, hass_storage):
     assert entry.runtime_data is first
     assert len(er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)) == 24
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_renamed_entity_stays_in_place(hass, bt):
+    """A new entity ID keeps the same listener, and adverts update the new ID."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=BRUSH_UUID, data={"address": BRUSH_ADDRESS},
+                            options={"auto_sync": False}, title="quip Rev Smart EE01")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    async_get_advertisement_callback(hass)(info(battery=47))
+    await settle(hass)
+    reg = er.async_get(hass)
+    old = reg.async_get_entity_id("sensor", DOMAIN, f"{BRUSH_UUID}-battery")
+    assert hass.states.get(old).state == "47"
+    with patch.object(QuipCoordinator, "async_add_listener") as add_listener:
+        reg.async_update_entity(old, new_entity_id="sensor.renamed_battery")
+        await hass.async_block_till_done()
+    add_listener.assert_not_called()
+    assert hass.states.get(old) is None
+    assert hass.states.get("sensor.renamed_battery").state == "47"
+    async_get_advertisement_callback(hass)(info(activations=4, battery=45))
+    await settle(hass)
+    assert hass.states.get("sensor.renamed_battery").state == "45"
+    assert hass.states.get(old) is None
+    await hass.config_entries.async_unload(entry.entry_id)
