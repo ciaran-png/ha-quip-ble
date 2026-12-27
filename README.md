@@ -191,7 +191,7 @@ response_variable: brushing
 
 ## toothbrush-card
 
-[mtheli/toothbrush-card](https://github.com/mtheli/toothbrush-card) supports `quip_ble` starting in `v0.41.0-beta.3` (including the week view via `quip_ble.get_sessions`).
+[mtheli/toothbrush-card](https://github.com/mtheli/toothbrush-card) supports `quip_ble` from `v0.41.0` (including the week view via `quip_ble.get_sessions`).
 
 The entities follow the card's documented contract:
 
@@ -202,7 +202,7 @@ The entities follow the card's documented contract:
 | Last session duration | Last session duration | translation key `last_session_duration` |
 | Intensity | Intensity | translation key `intensity` |
 | Session history | Session history | translation key `session_history`; the card reloads its week when the count changes |
-| Sessions for the week view | `quip_ble.get_sessions` | The card's week view asks an integration that keeps its sessions (today Philips Sonicare BLE) through `get_sessions` with `entity_id`, `start` and `end`. This one answers the same request in the same shape |
+| Sessions for the week view | `quip_ble.get_sessions` | The card's week view asks an integration that keeps its sessions through `get_sessions` with `entity_id`, `start` and `end`. This one answers the same request in the same shape |
 | Duration (live timer) | none | The card's fallback takes the first entity with device class `duration`. Last session duration is created first so it is the one picked, but it is a finished session, not a live timer |
 
 There is no live timer, live sector or live pressure entity, because the brush reports runs only after they end.
