@@ -86,7 +86,7 @@ Layout: `00 00 | brush_uuid (8) | constant (6) | total_runs (2)`
 |---|---|---|
 | `0..1` | `header` | `00 00` |
 | `2..9` | `brush_uuid` | 8-byte brush ID, the same offsets as section 2 |
-| `10..15` | | Constant for a brush. Meaning not verified |
+| `10..15` | | Constant for a brush. Different on the two brushes observed, so not a model marker. Meaning not verified |
 | `16..17` | `total_runs` | `uint16_be` lifetime session count. It rose by one with each session |
 
 There is no battery level or firmware version. Read with the section 2 layout, byte `16` looks like a battery percent: a count of 330 shows as 1%.

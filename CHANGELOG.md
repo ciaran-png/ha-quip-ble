@@ -4,6 +4,7 @@
 
 - Changing an entity's ID no longer removes the entity and adds it again. Home Assistant asks integrations to support this before 2027.11.
 - README: toothbrush-card supports `quip_ble` from the regular release `v0.41.0`.
+- docs/02: bytes 10 to 15 of the older brush's advert differ between the two brushes observed, so they don't mark the model.
 
 ## 0.4.0, 2026-12-25
 
