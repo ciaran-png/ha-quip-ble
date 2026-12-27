@@ -45,3 +45,23 @@ jobs:
           python -m unittest discover -s tests -p "test_*.py"
       - name: Run the privacy audit
         run: python scripts/audit_no_secrets.py
+
+  real-ha:
+    name: Tests (Home Assistant 2026.12.3)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      # bleak and dbus-fast are the pins of the bluetooth integration in this release.
+      - name: Install Home Assistant and its test helpers
+        run: pip install "pytest-homeassistant[bluetooth]==2026.12.3" bleak==3.0.2 dbus-fast==5.2.0
+      - name: Check the imports and calls against Home Assistant
+        run: python -m unittest discover -s tests -p "test_real_ha.py" -v
+        env:
+          QUIP_HA_PYTHON: python
+      - name: Run the integration inside Home Assistant
+        run: python -c "import homeassistant, sys, pytest; sys.exit(pytest.main(['-q', 'tests/real_ha']))"
