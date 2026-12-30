@@ -218,6 +218,27 @@ async def test_older_brush_reloads_once_while_the_store_cannot_write(hass, bt):
         await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_sync_reports_the_runs_while_the_store_cannot_write(hass, bt):
+    """Home Assistant 2027.1 raises a failed Store write. The runs read from the brush still go out."""
+    brush = FakeBrush([run_record(1, TS_RUN1, 121)])
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=BRUSH_UUID, data={"address": BRUSH_ADDRESS},
+                            options={"auto_sync": False}, title="quip Rev Smart EE01")
+    entry.add_to_hass(hass)
+    events = []
+    hass.bus.async_listen("quip_ble_brush_run", lambda e: events.append(e.data))
+    with (
+        patch("custom_components.quip_ble.coordinator.establish_connection", fake_connect(brush, [])),
+        patch.object(Store, "_async_write_data", side_effect=WriteError("No space left on device")),
+    ):
+        async_get_advertisement_callback(hass)(info(activations=3))
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        assert await entry.runtime_data.async_request_sync() == "synced"
+        await hass.async_block_till_done()
+        assert [e["run_index"] for e in events] == [1]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED
+
+
 async def test_unlisted_hardware_keeps_its_entities(hass, bt, hass_storage):
     """A Rev Smart layout with another tuple and an address starting 00 also fits the older layout."""
     raw = bytes.fromhex("0000bbccddee01" "060103" "020604" "000003" "2f" "00")

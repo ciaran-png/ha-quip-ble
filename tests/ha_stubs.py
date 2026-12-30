@@ -717,6 +717,7 @@ def install() -> None:
         get_default_time_zone=dt_get_default_time_zone,
         as_utc=dt_as_utc,
     )
+    _module("homeassistant.util.file", WriteError=type("WriteError", (HomeAssistantError,), {}))
     _module("homeassistant.components")
     _module(
         "homeassistant.components.bluetooth",

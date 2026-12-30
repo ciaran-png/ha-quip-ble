@@ -36,6 +36,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 
 from .astor import AstorAdvertisement
 from .const import (
@@ -141,7 +142,12 @@ class QuipCoordinator:
         return self.state.to_store()
 
     async def async_save(self) -> None:
-        await self.store.async_save(self._data_to_store())
+        try:
+            await self.store.async_save(self._data_to_store())
+        except WriteError as err:
+            # Raised from Home Assistant 2027.1 on, logged there before. A sync
+            # or an unload goes on without the write.
+            _LOGGER.error("Could not save the state of %s: %s", self.entry.title, err)
 
     @property
     def device_info(self) -> DeviceInfo:
