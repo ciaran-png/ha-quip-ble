@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.1, 2026-12-31
 
 - When Home Assistant can't write to its storage folder, a sync still reports its runs, and a reload or removal needs no restart. Home Assistant 2027.1 raises this error; earlier releases only log it.
 - Changing an entity's ID no longer removes the entity and adds it again. Home Assistant asks integrations to support this before 2027.11.
 - README: toothbrush-card supports `quip_ble` from the regular release `v0.41.0`.
 - docs/02: bytes 10 to 15 of the older brush's advert differ between the two brushes observed, so they don't mark the model.
+- The tests with a real Home Assistant also pass on the beta of 2027.1. Not run on a brush.
 
 ## 0.4.0, 2026-12-25
 
